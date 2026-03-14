@@ -1,0 +1,93 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: personify-backend
+  namespace: personify
+  labels:
+    app: personify-backend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: personify-backend
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: personify-backend
+    spec:
+      containers:
+        - name: backend
+          image: DOCKERHUB_USERNAME/personify-backend:IMAGE_TAG
+          ports:
+            - containerPort: 5000
+          envFrom:
+            - configMapRef:
+                name: personify-config
+          env:
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: personify-secret
+                  key: DB_USER
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: personify-secret
+                  key: DB_PASSWORD
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 5000
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 5000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              memory: "128Mi"
+              cpu: "100m"
+            limits:
+              memory: "256Mi"
+              cpu: "300m"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: personify-backend-service
+  namespace: personify
+spec:
+  selector:
+    app: personify-backend
+  ports:
+    - port: 5000
+      targetPort: 5000
+  type: ClusterIP
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: personify-backend-hpa
+  namespace: personify
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: personify-backend
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
